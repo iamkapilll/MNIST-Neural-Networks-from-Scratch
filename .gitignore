@@ -2,3 +2,9 @@ venv/
 __pycache__/
 *.pyc
 .env
+
+# Downloaded MNIST archives (recreated by `python -m src.preprocessing`)
+data/mnist/*.gz
+
+# Generated inspection figures
+results/*.png
