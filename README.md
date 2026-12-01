@@ -4,10 +4,9 @@ A handwritten-digit classifier built with a Multi-Layer Perceptron (MLP)
 implemented **entirely from scratch** in NumPy. No PyTorch, TensorFlow,
 Keras, scikit-learn, JAX, autograd, or any other ML/DL framework is used.
 
-**Current status: Phases 1–4 are complete.** Dataset loading and
-preprocessing, MLP forward propagation and manual gradients, SGD updates, and
-mini-batch training with validation and early stopping are implemented. Final
-test-set evaluation and reporting belong to a later phase.
+**Current status: Phases 1–6 are complete.** The project loads and prepares
+MNIST, trains a NumPy MLP with manual backpropagation and SGD, saves the best
+validation checkpoint, and evaluates it on the held-out test set.
 
 ---
 
@@ -54,7 +53,7 @@ mnist-neural-network-from-scratch/
 ├── data/
 │   └── mnist/                 # downloaded IDX .gz files
 │
-├── models/                    # saved model parameters (later phases)
+├── models/                    # saved NumPy model parameters
 │
 ├── results/                   # generated figures and reports
 │
@@ -66,9 +65,10 @@ mnist-neural-network-from-scratch/
 │   ├── loss.py                # Phase 2: categorical cross-entropy
 │   ├── neural_network.py      # Phases 2–3: MLP forward pass + gradients
 │   ├── optimizer.py           # Phase 4: stochastic gradient descent
-│   ├── metrics.py             # Phase 2+ (empty for now)
+│   ├── model_io.py            # Phase 6: pickle-free NumPy model persistence
+│   ├── metrics.py             # Phase 6: confusion matrix and class metrics
 │   ├── train.py               # Phase 4: mini-batch training loop
-│   └── evaluate.py            # Phase 2+ (empty for now)
+│   └── evaluate.py            # Phase 6: held-out test evaluation
 │
 ├── tests/
 │   ├── __init__.py
@@ -79,6 +79,9 @@ mnist-neural-network-from-scratch/
 │   ├── test_backpropagation.py
 │   ├── test_optimizer.py
 │   ├── test_train.py
+│   ├── test_model_io.py
+│   ├── test_metrics.py
+│   ├── test_evaluate.py
 │   ├── test_data_loader.py
 │   └── test_preprocessing.py
 │
@@ -241,7 +244,10 @@ and run quickly. They cover:
   and a central finite-difference gradient check;
 - SGD parameter updates and invalid learning rates or gradients;
 - mini-batch shuffling, incomplete final batches, training histories,
-  reproducibility, and early stopping with best-weight restoration.
+  reproducibility, and early stopping with best-weight restoration;
+- safe model save/load and prediction equivalence;
+- confusion matrices, per-class and macro metrics, zero-denominator handling,
+  and batched evaluation.
 
 ---
 
@@ -365,7 +371,55 @@ Phase 1's **43 unit tests** continue to pass as part of the full suite.
 
 ---
 
-## 12. What comes next (not implemented yet)
+## 12. Phase 5: real MNIST training
 
-The final phase will add test-set evaluation and a results report.
-`THEORY.md` and `RESULTS.md` will be prepared separately.
+The recorded run uses the 55,000-image training split and 5,000-image
+validation split. Its configuration and per-epoch history are saved in
+`results/training_history.csv`; plots are saved as
+`results/training_loss.png` and `results/validation_accuracy.png`. The test
+set is not passed to the trainer.
+
+To reproduce the training and save the best validation-loss checkpoint:
+
+```python
+from src.model_io import save_model
+from src.neural_network import NeuralNetwork
+from src.preprocessing import prepare_datasets
+from src.train import train_model
+
+data = prepare_datasets("data/mnist", seed=42)
+network = NeuralNetwork(seed=42)
+history = train_model(
+    network,
+    data["X_train"], data["Y_train"],
+    data["X_val"], data["Y_val"],
+    epochs=20, batch_size=128, learning_rate=0.1, patience=3, seed=42,
+)
+save_model(network, "models/mnist_model.npz")
+```
+
+`train_model` restores its best validation-loss parameters before returning,
+so the saved file contains that checkpoint.
+
+## 13. Phase 6: model persistence and final evaluation
+
+`save_model` stores the architecture and `W1`, `b1`, `W2`, and `b2` in a
+numeric `.npz` archive. `load_model` reads it with pickle disabled and can
+create a network or load into a compatible one.
+
+```python
+from src.evaluate import evaluate_model
+from src.model_io import load_model
+from src.preprocessing import prepare_datasets
+
+data = prepare_datasets("data/mnist", seed=42)
+network = load_model("models/mnist_model.npz")
+test_metrics = evaluate_model(network, data["X_test"], data["Y_test"])
+print(test_metrics["accuracy"], test_metrics["macro_f1"])
+```
+
+Run final evaluation only after model selection is complete, and do not use
+test metrics to tune the network. The saved checkpoint achieved **97.61%
+accuracy** on the 10,000-image test set, exceeding the project's 95% target.
+`RESULTS.md` records the measured metrics and confusion matrix, and
+`THEORY.md` explains the mathematics used in the implementation.

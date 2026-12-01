@@ -8,3 +8,7 @@ data/mnist/*.gz
 
 # Generated inspection figures
 results/*.png
+
+# Keep the Phase 5 training plots as project deliverables.
+!results/training_loss.png
+!results/validation_accuracy.png
