@@ -4,9 +4,10 @@ A handwritten-digit classifier built with a Multi-Layer Perceptron (MLP)
 implemented **entirely from scratch** in NumPy. No PyTorch, TensorFlow,
 Keras, scikit-learn, JAX, autograd, or any other ML/DL framework is used.
 
-**Current status: Phase 1 (dataset loading and preprocessing) complete.**
-Training, forward propagation, backpropagation, and evaluation belong to
-later phases and are intentionally not implemented yet.
+**Current status: Phases 1, 2, and 3 are complete.** Dataset loading,
+preprocessing, activations, cross-entropy loss, MLP forward propagation, and
+manual gradient calculation are implemented. Weight updates, training, and
+evaluation belong to later phases.
 
 ---
 
@@ -61,9 +62,9 @@ mnist-neural-network-from-scratch/
 │   ├── __init__.py
 │   ├── data_loader.py         # Phase 1: download + IDX parsing
 │   ├── preprocessing.py       # Phase 1: flatten, normalize, one-hot, split
-│   ├── activations.py         # Phase 2+ (empty for now)
-│   ├── loss.py                # Phase 2+ (empty for now)
-│   ├── neural_network.py      # Phase 2+ (empty for now)
+│   ├── activations.py         # Phase 2: ReLU + softmax
+│   ├── loss.py                # Phase 2: categorical cross-entropy
+│   ├── neural_network.py      # Phases 2–3: MLP forward pass + gradients
 │   ├── optimizer.py           # Phase 2+ (empty for now)
 │   ├── metrics.py             # Phase 2+ (empty for now)
 │   ├── train.py               # Phase 2+ (empty for now)
@@ -72,6 +73,10 @@ mnist-neural-network-from-scratch/
 ├── tests/
 │   ├── __init__.py
 │   ├── helpers.py             # synthetic IDX writers for tests
+│   ├── test_activations.py
+│   ├── test_loss.py
+│   ├── test_neural_network.py
+│   ├── test_backpropagation.py
 │   ├── test_data_loader.py
 │   └── test_preprocessing.py
 │
@@ -217,7 +222,7 @@ python -m unittest discover -s tests -t . -v
 ```
 
 Tests use **small synthetic IDX files**, so they do **not** download MNIST
-and run in under a second. They cover:
+and run quickly. They cover:
 
 - IDX image and label parsing (valid, wrong magic, truncated, trailing bytes);
 - image/label shape and dtype;
@@ -226,11 +231,80 @@ and run in under a second. They cover:
 - one-hot encoding and invalid labels;
 - train/validation split sizes, disjointness, and seed reproducibility;
 - cached downloads and download-failure cleanup;
-- end-to-end `prepare_datasets` shapes and test-set isolation.
+- end-to-end `prepare_datasets` shapes and test-set isolation;
+- ReLU, its derivative, and numerically stable batched softmax;
+- categorical cross-entropy, batching, shape checks, and zero-probability safety;
+- network dimensions, initialization, reproducibility, forward pass, and predictions;
+- backpropagation shapes, batch averaging, finite values, unchanged parameters,
+  and a central finite-difference gradient check.
 
 ---
 
-## 8. Phase 1 results (verified)
+## 8. Phase 2: neural network foundation
+
+The network is a fully connected MLP with the architecture **784 → 128 →
+10**: 784 normalized pixel values feed a configurable hidden layer (128
+neurons by default), followed by 10 digit-class outputs. ReLU activates the
+hidden layer, and numerically stable softmax converts output scores into
+probabilities. Categorical cross-entropy measures the difference between
+one-hot labels and predicted probabilities.
+
+The hidden weights use He initialization, which is suited to ReLU. Output
+weights use Xavier (Glorot) initialization. Both layers' biases start at
+zero, and an optional seed makes initialization reproducible.
+
+```python
+import numpy as np
+from src.neural_network import NeuralNetwork
+
+network = NeuralNetwork(seed=42)
+X_batch = np.zeros((4, 784), dtype=np.float32)
+probabilities = network.forward(X_batch)  # shape: (4, 10)
+predicted_digits = network.predict(X_batch)  # shape: (4,)
+```
+
+Phase 2 implemented inference. Phase 3 adds gradient calculations, described
+below; neither phase updates weights or trains the model.
+
+## 9. Phase 3: backpropagation and gradients
+
+`NeuralNetwork.backward(y_true)` uses the values cached by the most recent
+`forward(X)` call and one-hot target labels to calculate the gradient of the
+batch-mean categorical cross-entropy. Call `forward` first with the same input
+batch. A one-sample batch may use a target vector of shape `(10,)`; otherwise,
+targets must have shape `(batch_size, 10)`.
+
+For softmax followed by categorical cross-entropy, the output-layer error
+simplifies to `(A2 - y_true) / batch_size`. The method propagates this error
+through the output weights and the ReLU derivative to get the hidden-layer
+gradients. It returns a dictionary with gradients matching the parameter
+shapes:
+
+| Key | Gradient shape |
+| --- | --- |
+| `W1` | `(784, 128)` |
+| `b1` | `(1, 128)` |
+| `W2` | `(128, 10)` |
+| `b2` | `(1, 10)` |
+
+```python
+import numpy as np
+from src.neural_network import NeuralNetwork
+
+network = NeuralNetwork(seed=42)
+X_batch = np.zeros((4, 784))
+Y_batch = np.eye(10)[[3, 7, 2, 4]]
+network.forward(X_batch)
+gradients = network.backward(Y_batch)
+print(gradients["W1"].shape)  # (784, 128)
+```
+
+`backward` only calculates gradients. It does not modify weights or biases;
+an optimizer and training loop will be added in a later phase. The tests
+compare these analytical gradients against central finite differences on a
+small network.
+
+## 10. Phase 1 results (verified)
 
 The pipeline was executed on the real dataset:
 
@@ -245,19 +319,11 @@ Y_train shape:     (55000, 10)
 First 10 labels:   [6, 5, 3, 7, 7, 7, 0, 9, 0, 5]
 ```
 
-All **43** unit tests pass.
+Phase 1's **43 unit tests** continue to pass as part of the full suite.
 
 ---
 
-## 9. What comes next (not implemented yet)
+## 11. What comes next (not implemented yet)
 
-Phase 2 and later will add:
-
-- ReLU and softmax activations;
-- cross-entropy loss;
-- forward propagation and backpropagation;
-- mini-batch SGD;
-- training loop and evaluation metrics;
-- `THEORY.md` and `RESULTS.md`.
-
-Phase 1 deliberately stops at clean, verified input data.
+Later phases will add mini-batch SGD, a training loop, and evaluation
+metrics. `THEORY.md` and `RESULTS.md` will be prepared separately.
