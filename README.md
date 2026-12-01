@@ -4,10 +4,10 @@ A handwritten-digit classifier built with a Multi-Layer Perceptron (MLP)
 implemented **entirely from scratch** in NumPy. No PyTorch, TensorFlow,
 Keras, scikit-learn, JAX, autograd, or any other ML/DL framework is used.
 
-**Current status: Phases 1, 2, and 3 are complete.** Dataset loading,
-preprocessing, activations, cross-entropy loss, MLP forward propagation, and
-manual gradient calculation are implemented. Weight updates, training, and
-evaluation belong to later phases.
+**Current status: Phases 1–4 are complete.** Dataset loading and
+preprocessing, MLP forward propagation and manual gradients, SGD updates, and
+mini-batch training with validation and early stopping are implemented. Final
+test-set evaluation and reporting belong to a later phase.
 
 ---
 
@@ -65,9 +65,9 @@ mnist-neural-network-from-scratch/
 │   ├── activations.py         # Phase 2: ReLU + softmax
 │   ├── loss.py                # Phase 2: categorical cross-entropy
 │   ├── neural_network.py      # Phases 2–3: MLP forward pass + gradients
-│   ├── optimizer.py           # Phase 2+ (empty for now)
+│   ├── optimizer.py           # Phase 4: stochastic gradient descent
 │   ├── metrics.py             # Phase 2+ (empty for now)
-│   ├── train.py               # Phase 2+ (empty for now)
+│   ├── train.py               # Phase 4: mini-batch training loop
 │   └── evaluate.py            # Phase 2+ (empty for now)
 │
 ├── tests/
@@ -77,6 +77,8 @@ mnist-neural-network-from-scratch/
 │   ├── test_loss.py
 │   ├── test_neural_network.py
 │   ├── test_backpropagation.py
+│   ├── test_optimizer.py
+│   ├── test_train.py
 │   ├── test_data_loader.py
 │   └── test_preprocessing.py
 │
@@ -236,7 +238,10 @@ and run quickly. They cover:
 - categorical cross-entropy, batching, shape checks, and zero-probability safety;
 - network dimensions, initialization, reproducibility, forward pass, and predictions;
 - backpropagation shapes, batch averaging, finite values, unchanged parameters,
-  and a central finite-difference gradient check.
+  and a central finite-difference gradient check;
+- SGD parameter updates and invalid learning rates or gradients;
+- mini-batch shuffling, incomplete final batches, training histories,
+  reproducibility, and early stopping with best-weight restoration.
 
 ---
 
@@ -299,12 +304,49 @@ gradients = network.backward(Y_batch)
 print(gradients["W1"].shape)  # (784, 128)
 ```
 
-`backward` only calculates gradients. It does not modify weights or biases;
-an optimizer and training loop will be added in a later phase. The tests
-compare these analytical gradients against central finite differences on a
-small network.
+`backward` only calculates gradients. Phase 4 uses these gradients to update
+the network with SGD and train it in mini-batches.
 
-## 10. Phase 1 results (verified)
+## 10. Phase 4: SGD and mini-batch training
+
+`SGD` updates each parameter using `parameter -= learning_rate * gradient`.
+The training function shuffles training samples once at the start of each
+epoch, retains a smaller final batch when needed, and performs a forward pass,
+loss calculation, backward pass, and SGD update for each batch. It records
+sample-weighted average training loss, validation loss, and validation
+accuracy for every completed epoch.
+
+```python
+from src.neural_network import NeuralNetwork
+from src.preprocessing import prepare_datasets
+from src.train import train_model
+
+datasets = prepare_datasets("data/mnist", seed=42)
+network = NeuralNetwork(seed=42)
+history = train_model(
+    network,
+    datasets["X_train"], datasets["Y_train"],
+    datasets["X_val"], datasets["Y_val"],
+    epochs=20,
+    batch_size=64,
+    learning_rate=0.01,
+    patience=3,
+    seed=42,
+)
+print(history["train_loss"][-1], history["val_accuracy"][-1])
+print("Best epoch:", history["best_epoch"])
+```
+
+`train_model` returns the history lists `train_loss`, `val_loss`, and
+`val_accuracy`, plus `best_epoch`, `epochs_completed`, and `stopped_early`.
+Early stopping uses validation loss: when it has not improved for `patience`
+consecutive epochs, training stops. The network's parameters are restored to
+the lowest-validation-loss epoch before returning. Pass a fixed seed to
+`NeuralNetwork` for reproducible initialization and to `train_model` for
+reproducible batch shuffling. The test set is not used by this training
+function.
+
+## 11. Phase 1 results (verified)
 
 The pipeline was executed on the real dataset:
 
@@ -323,7 +365,7 @@ Phase 1's **43 unit tests** continue to pass as part of the full suite.
 
 ---
 
-## 11. What comes next (not implemented yet)
+## 12. What comes next (not implemented yet)
 
-Later phases will add mini-batch SGD, a training loop, and evaluation
-metrics. `THEORY.md` and `RESULTS.md` will be prepared separately.
+The final phase will add test-set evaluation and a results report.
+`THEORY.md` and `RESULTS.md` will be prepared separately.
